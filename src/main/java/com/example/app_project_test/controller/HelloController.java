@@ -1,4 +1,4 @@
-package com.example.springboot_scaffolding_template.controller;
+package com.example.app_project_test.controller;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
