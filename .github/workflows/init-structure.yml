@@ -1,0 +1,181 @@
+name: Initialize Spring Boot Structure
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch: # permite ejecutar manualmente desde Actions
+
+jobs:
+  init:
+    runs-on: ubuntu-latest
+
+    steps:
+      # Checkout del repositorio
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true  # permite push usando GITHUB_TOKEN
+
+      - name: Resolve project name
+        run: |
+          RAW_NAME="${GITHUB_REPOSITORY##*/}"  
+          PROJECT_NAME=$(echo "$RAW_NAME" | sed 's/^springboot-//' | sed 's/-template//')
+          PROJECT_NAME=$(echo "$PROJECT_NAME" | sed 's/^scaffolding-//')
+          echo "PROJECT_NAME=$PROJECT_NAME" >> $GITHUB_ENV
+          echo "Resolved project name: $PROJECT_NAME"
+
+      # Limpiar cualquier contenido previo en example/
+      - name: Clean previous structure
+        run: |
+          echo "Cleaning src/main/java/com/example/"
+          rm -rf src/main/java/com/example/*
+          rm -rf src/test/java/com/example/*
+
+      - name: Create Spring Boot structure
+        run: |
+          # Convertir project name a CamelCase para la clase
+          # CLASS_NAME=$(echo "$PROJECT_NAME" | sed -r 's/(^|_)([a-z])/\U\2/g')
+          CLASS_NAME=$(echo "$PROJECT_NAME" \
+          | sed 's/[-_]/ /g' \
+          | awk '{ for (i=1; i<=NF; i++) $i=toupper(substr($i,1,1)) substr($i,2) } 1' \
+          | tr -d ' ')
+
+          APP_CLASS="${CLASS_NAME}Application"
+          PACKAGE_NAME=$(echo "$PROJECT_NAME" | tr '-' '_' | tr '[:upper:]' '[:lower:]')
+
+          BASE=src/main/java/com/example/$PACKAGE_NAME
+          APP_FILE="$BASE/${APP_CLASS}.java"
+
+          #################################################
+          # Test configuration
+          #################################################
+          TEST_CLASS="${APP_CLASS}Tests"
+          TEST_BASE="src/test/java/com/example/$PACKAGE_NAME"
+          TEST_FILE="$TEST_BASE/${TEST_CLASS}.java"
+
+          mkdir -p "$TEST_BASE"
+          touch "$TEST_BASE/.gitkeep"
+
+          #################################################
+          # Scaffolding configuration
+          #################################################
+
+          mkdir -p $BASE/{controller,service,repository,model,dto,config,exception}
+          mkdir -p src/main/resources
+
+          # Crear .gitkeep en todas las carpetas
+          find $BASE -type d -exec touch {}/.gitkeep \;
+          #touch src/main/resources/.gitkeep
+
+          #################################################
+          # Application.java
+          #################################################
+          cat <<EOF > $APP_FILE
+          package com.example.${PACKAGE_NAME};
+
+          import org.springframework.boot.SpringApplication;
+          import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+          @SpringBootApplication
+          public final class ${APP_CLASS} {
+
+              public static void main(final String[] args) {
+                  SpringApplication.run(${APP_CLASS}.class, args);
+              }
+          }
+          EOF
+
+          #################################################
+          # ApplicationTests.java
+          #################################################
+
+          cat <<EOF > "$TEST_FILE"
+          package com.example.${PACKAGE_NAME};
+
+          import org.junit.jupiter.api.Test;
+          import org.springframework.boot.test.context.SpringBootTest;
+
+          @SpringBootTest
+          class ${TEST_CLASS} {
+
+              @Test
+              void contextLoads() {
+              }
+
+          }
+          EOF
+
+          #################################################
+          # application.yaml
+          #################################################
+          cat <<EOF > src/main/resources/application.yaml
+          spring:
+            application:
+              name: ${PROJECT_NAME}
+
+          server:
+            port: 8080
+          EOF
+
+          CONTROLLER_DIR=src/main/java/com/example/$PACKAGE_NAME/controller
+          CONTROLLER_FILE="$CONTROLLER_DIR/HelloController.java"
+
+          #################################################
+          # HelloController
+          #################################################
+          cat <<EOF > $CONTROLLER_FILE
+          package com.example.${PACKAGE_NAME}.controller;
+
+          import org.springframework.web.bind.annotation.GetMapping;
+          import org.springframework.web.bind.annotation.RestController;
+
+          @RestController
+          public class HelloController {
+
+              @GetMapping("/hello")
+              public String hello() {
+                  return "Hello World Scaffolding Template";
+              }
+          }
+          EOF
+
+      # Actualizar pom.xml
+      - name: Update pom.xml
+        run: |
+          PROJECT_ID="${PROJECT_NAME}"                    # usuarios
+          PROJECT_NAME_READABLE=$(echo "$PROJECT_NAME" | tr '_' '-') # usuarios
+
+          sudo apt-get update && sudo apt-get install -y xmlstarlet
+
+          # Actualizar <groupId> del proyecto (NO parent)
+          xmlstarlet ed -P -L \
+            -N mvn="http://maven.apache.org/POM/4.0.0" \
+            -u "/mvn:project/mvn:groupId" -v "com.example" \
+            pom.xml
+
+          # Actualizar <artifactId> del proyecto (NO parent)
+          xmlstarlet ed -P -L \
+            -N mvn="http://maven.apache.org/POM/4.0.0" \
+            -u "/mvn:project/mvn:artifactId" -v "$PROJECT_ID" \
+            pom.xml
+
+          # Actualizar <name>
+          xmlstarlet ed -P -L \
+            -N mvn="http://maven.apache.org/POM/4.0.0" \
+            -u "/mvn:project/mvn:name" -v "$PROJECT_NAME_READABLE" \
+            pom.xml
+
+      - name: Commit structure
+        run: |
+          git status
+
+          git config user.name "Dev-JezEL"
+          git config user.email "jesusb.estrada@gmail.com"
+
+          git add .
+
+          git commit \
+            -m "Initialize Spring Boot project structure" \
+            || echo "Nothing to commit"
+
+          git push
